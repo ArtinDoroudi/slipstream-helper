@@ -126,6 +126,40 @@ BINARY=$(find_binary) || {
     exit 1
 }
 
+# Certificate handling - Slipstream requires TLS certs
+CERTS_DIR="${HELPER_DIR}/certs"
+CERT_FILE="${CERTS_DIR}/cert.pem"
+KEY_FILE="${CERTS_DIR}/key.pem"
+
+generate_certs() {
+    log_info "Generating TLS certificates..."
+    mkdir -p "$CERTS_DIR"
+    
+    if ! command -v openssl &>/dev/null; then
+        log_error "OpenSSL not found. Please install it first."
+        exit 1
+    fi
+    
+    openssl req -x509 -newkey rsa:2048 \
+        -keyout "$KEY_FILE" \
+        -out "$CERT_FILE" \
+        -days 365 -nodes \
+        -subj "/CN=${DOMAIN}" \
+        2>/dev/null
+    
+    chmod 600 "$KEY_FILE"
+    chmod 644 "$CERT_FILE"
+    log_ok "Certificates generated in $CERTS_DIR"
+}
+
+# Auto-generate certificates if missing
+if [ ! -f "$CERT_FILE" ] || [ ! -f "$KEY_FILE" ]; then
+    log_warn "TLS certificates not found (required by Slipstream)"
+    generate_certs
+else
+    log_ok "Using existing certificates from $CERTS_DIR"
+fi
+
 # Check port permissions
 if [ "$DNS_PORT" -lt 1024 ] && [ "$(id -u)" -ne 0 ]; then
     log_warn "Port $DNS_PORT requires root privileges"
@@ -149,6 +183,8 @@ echo "  Domain:         $DOMAIN"
 echo "  Target:         $TARGET_ADDRESS"
 echo "  DNS Port:       $DNS_PORT"
 echo "  Binary:         $BINARY"
+echo "  Cert:           $CERT_FILE"
+echo "  Key:            $KEY_FILE"
 echo ""
 
 if [ "$DRY_RUN" = true ]; then

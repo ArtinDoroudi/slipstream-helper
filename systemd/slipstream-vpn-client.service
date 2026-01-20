@@ -1,0 +1,35 @@
+[Unit]
+Description=Slipstream VPN Client (Slipstream + Xray)
+Documentation=https://github.com/EndPositive/slipstream
+After=network-online.target
+Wants=network-online.target
+Before=xray.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/slipstream-helper
+
+# Configuration via environment file
+EnvironmentFile=/etc/slipstream/client.env
+
+# Start Slipstream client
+ExecStart=/opt/slipstream-helper/dist/slipstream-client \
+    --domain=${SLIPSTREAM_DOMAIN} \
+    --resolver=${SLIPSTREAM_RESOLVER} \
+    --tcp-listen-port=${SLIPSTREAM_TUNNEL_PORT:-7000}
+
+# Restart policy
+Restart=on-failure
+RestartSec=5
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+

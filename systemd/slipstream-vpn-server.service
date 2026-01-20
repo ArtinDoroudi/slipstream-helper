@@ -1,0 +1,38 @@
+[Unit]
+Description=Slipstream VPN Server (Slipstream + Xray)
+Documentation=https://github.com/EndPositive/slipstream
+After=network-online.target xray.service
+Wants=network-online.target
+Requires=xray.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/slipstream-helper
+
+# Configuration via environment file
+EnvironmentFile=/etc/slipstream/server.env
+
+# Start Slipstream server pointing to Xray
+ExecStart=/opt/slipstream-helper/dist/slipstream-server \
+    --domain=${SLIPSTREAM_DOMAIN} \
+    --target-address=127.0.0.1:10086
+
+# Restart policy
+Restart=on-failure
+RestartSec=5
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+# Allow binding to port 53
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target
+

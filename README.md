@@ -1,275 +1,241 @@
 # Slipstream Helper
 
-Automation scripts and configuration templates for [Slipstream](https://github.com/EndPositive/slipstream) - a high-performance covert channel over DNS, powered by QUIC multipath.
+Automation scripts for [Slipstream](https://github.com/EndPositive/slipstream) - a high-performance covert channel over DNS, powered by QUIC multipath.
 
-This helper project makes it easy to install, configure, and run Slipstream on Ubuntu/Debian, macOS, and WSL.
+**Features:**
+- One-command server and client setup
+- Full VPN functionality with Xray integration
+- Automatic certificate generation
+- Handles common issues (systemd-resolved, cloud-init SSH, etc.)
 
-## Quick Start
+---
 
-### Option 1: Download Pre-built Binaries (Fastest)
+## Quick Start: VPN over DNS
+
+### Prerequisites
+
+1. **A domain you control** (e.g., `example.com`)
+2. **A VPS with a public IP** for the server
+3. DNS records configured (see below)
+
+### DNS Configuration
+
+Add these records to your domain (e.g., in Cloudflare):
+
+| Type | Name | Value | Notes |
+|------|------|-------|-------|
+| A | `tns` | `YOUR_SERVER_IP` | DNS only (not proxied) |
+| NS | `t` | `tns.example.com` | Points to your server |
+
+This tells DNS resolvers that your server is authoritative for `t.example.com`.
+
+### Server Setup (One Command)
+
+SSH into your server and run:
 
 ```bash
-# Clone this helper repo
-git clone https://github.com/ArtinDoroudi/slipstream-helper.git
+# Clone this repo
+git clone https://github.com/YOUR_USERNAME/slipstream-helper.git
 cd slipstream-helper
 
-# Download latest release binaries
+# Run complete setup
+sudo ./scripts/setup-server.sh --domain t.example.com
+```
+
+This will:
+- Download Slipstream binaries
+- Stop systemd-resolved (frees port 53)
+- Generate TLS certificates
+- Install and configure Xray
+- Start everything
+
+**Save the UUID shown at the end** - you'll need it for the client.
+
+### Client Setup (One Command)
+
+On your client machine:
+
+```bash
+# Clone this repo
+git clone https://github.com/YOUR_USERNAME/slipstream-helper.git
+cd slipstream-helper
+
+# Run complete setup (use the UUID from server setup)
+sudo ./scripts/setup-client.sh --domain t.example.com --uuid YOUR-UUID-HERE
+```
+
+### Use the VPN
+
+After setup, you have:
+- **SOCKS5 proxy:** `127.0.0.1:1080`
+- **HTTP proxy:** `127.0.0.1:1081`
+
+```bash
+# Test it works (should show server IP)
+curl --socks5 127.0.0.1:1080 ifconfig.me
+
+# Use with any app
+export ALL_PROXY=socks5://127.0.0.1:1080
+```
+
+---
+
+## Architecture
+
+```
+Your Device                              Your Server
+┌─────────────────────────┐              ┌─────────────────────────┐
+│  Browser/Apps           │              │      Internet           │
+│         ↓               │              │          ↑              │
+│  SOCKS5 127.0.0.1:1080  │              │    Xray (10086)         │
+│         ↓               │              │          ↑              │
+│  Xray Client            │              │    Slipstream Server    │
+│         ↓               │   DNS        │       (port 53)         │
+│  Slipstream Client ─────┼──────────────┼──→                      │
+│    (port 7000)          │  via 1.1.1.1 │                         │
+└─────────────────────────┘              └─────────────────────────┘
+```
+
+**Traffic flow:**
+1. Your app connects to SOCKS5 proxy (127.0.0.1:1080)
+2. Xray sends traffic through Slipstream tunnel (port 7000)
+3. Slipstream encodes data as DNS queries
+4. Queries go through public resolver (1.1.1.1) to your server
+5. Server decodes and forwards to Xray, then to internet
+
+---
+
+## Alternative: SSH-only Tunnel (No Xray)
+
+If you just want to tunnel SSH:
+
+**Server:**
+```bash
+sudo ./scripts/setup-server.sh --domain t.example.com --no-xray --target 127.0.0.1:22
+```
+
+**Client:**
+```bash
+./scripts/setup-client.sh --domain t.example.com --no-xray
+ssh -p 7000 user@127.0.0.1
+```
+
+---
+
+## Manual Setup
+
+### Download Binaries
+
+```bash
 ./scripts/fetch-release.sh
-
-# Verify installation
-./scripts/smoke-test.sh
 ```
 
-### Option 2: Build from Source
+### Build from Source
 
 ```bash
-# Install build dependencies
 ./scripts/install-deps.sh
-
-# Clone and build Slipstream
 ./scripts/build-from-source.sh
-
-# Verify installation
-./scripts/smoke-test.sh
 ```
 
-### Option 3: Docker
+### Run Server Manually
 
 ```bash
-cd docker
+./scripts/run-server.sh --domain t.example.com --target 127.0.0.1:22
+```
 
-# Copy and edit configuration
-cp env-example .env
-nano .env
+### Run Client Manually
 
-# Run server or client
-docker compose up server
-# or
-docker compose up client
+```bash
+./scripts/run-client.sh --domain t.example.com --resolver 1.1.1.1:53
 ```
 
 ---
 
-## DNS Configuration
+## Troubleshooting
 
-Before using Slipstream, you need to configure DNS records for your domain.
+### Server won't start / silent failure
 
-### Required DNS Records
+**Cause:** Missing TLS certificates (fixed in this version)
 
-Assuming you own `tunnel.example.com`, add these records:
-
-```
-@   IN  NS  ns.tunnel.example.com.
-ns  IN  A   YOUR_SERVER_IP
-```
-
-This tells DNS resolvers that your Slipstream server is the authoritative nameserver for your domain.
-
----
-
-## Server Setup
-
-### 1. On Your Server (Outside Restricted Network)
-
+**Solution:** Certificates are now auto-generated. If issues persist:
 ```bash
-# Using the helper script
-./scripts/run-server.sh \
-    --domain tunnel.example.com \
-    --target 127.0.0.1:22 \
-    --port 53
-
-# Or with environment file
-cp examples/server.env my-server.env
-nano my-server.env  # Edit your settings
-./scripts/run-server.sh --env my-server.env
+cd slipstream-helper
+mkdir -p certs
+openssl req -x509 -newkey rsa:2048 -keyout certs/key.pem -out certs/cert.pem -days 365 -nodes -subj "/CN=your.domain.com"
 ```
 
-### Common Server Options
+### Port 53 already in use
 
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--domain` | Your tunnel domain | Required |
-| `--target` | Service to forward connections to (host:port) | Required |
-| `--port` | DNS listen port | 53 |
+**Cause:** `systemd-resolved` is running (common on Ubuntu)
 
-### Port 53 Permissions
-
-Port 53 requires root privileges. Options:
-1. Run with `sudo`
-2. Use a higher port (e.g., `--port 8853`) for testing
-3. Use Docker (handles port binding)
-4. Use systemd service (has capability settings)
-
-### systemd-resolved Conflict
-
-On Ubuntu, `systemd-resolved` may be using port 53:
-
+**Solution:**
 ```bash
-# Check if resolved is running
-./scripts/firewall-check.sh --server
-
-# Option 1: Use different port
-./scripts/run-server.sh --port 8853 ...
-
-# Option 2: Stop resolved temporarily
 sudo systemctl stop systemd-resolved
-
-# Option 3: Disable resolved permanently
-sudo systemctl disable --now systemd-resolved
+sudo systemctl disable systemd-resolved
+echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf
 ```
 
----
+### SSH "Permission denied (publickey)"
 
-## Client Setup
+**Cause:** Cloud providers disable password auth by default
 
-### 2. On Your Client (Inside Restricted Network)
-
+**Solution:**
 ```bash
-# Using the helper script
-./scripts/run-client.sh \
-    --domain tunnel.example.com \
-    --resolver 1.1.1.1:53 \
-    --port 5201
+# Remove cloud-init overrides
+sudo rm -f /etc/ssh/sshd_config.d/50-cloud-init.conf
+sudo rm -f /etc/ssh/sshd_config.d/60-cloudimg-settings.conf
 
-# Or with environment file
-cp examples/client.env my-client.env
-nano my-client.env  # Edit your settings
-./scripts/run-client.sh --env my-client.env
+# Enable password auth
+sudo sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
+sudo systemctl restart ssh
 ```
 
-### Common Client Options
+### Client connects but closes immediately
 
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--domain` | Your tunnel domain | Required |
-| `--resolver` | DNS resolver address (host:port) | Required |
-| `--port` | Local TCP listen port | 5201 |
-| `--cc` | Congestion control: `dcubic` or `bbr` | dcubic |
+**Causes:**
+1. Server not running
+2. DNS records not propagated
+3. Firewall blocking port 53
 
-### Congestion Control
-
-- **dcubic** (default): Best for public DNS resolvers (rate-limited)
-- **bbr**: Best for direct connections (no rate limiting)
-
-### Using the Tunnel
-
-Once the client is running, connect to `localhost:5201` to reach the server's target:
-
+**Debug:**
 ```bash
-# Example: SSH through the tunnel
-ssh -p 5201 user@localhost
+# Check DNS records
+dig @1.1.1.1 t.example.com NS
+dig @1.1.1.1 tns.example.com A
 
-# Example: HTTP through the tunnel
-curl http://localhost:5201
+# Check server is listening
+sudo ss -ulnp | grep 53
+
+# Check firewall
+sudo ufw allow 53/udp
+sudo ufw allow 53/tcp
 ```
 
----
+### Xray connection fails
 
-## Direct Connection Mode
+**Cause:** UUID mismatch between server and client
 
-For testing or when you don't want to use public DNS infrastructure:
-
-### Server (Port 8853)
+**Solution:** Ensure the UUID in both configs matches:
 ```bash
-./scripts/run-server.sh \
-    --domain direct.local \
-    --target 127.0.0.1:22 \
-    --port 8853
+# Check server UUID
+cat /usr/local/etc/xray/config.json | grep id
+
+# Check client UUID
+cat /usr/local/etc/xray/config.json | grep id
 ```
 
-### Client (Connect Directly to Server)
+### Direct connection test (bypass DNS)
+
+Test the tunnel directly without public DNS:
+
+**Server:**
 ```bash
-./scripts/run-client.sh \
-    --domain direct.local \
-    --resolver YOUR_SERVER_IP:8853 \
-    --cc bbr
+sudo ./dist/slipstream-server --domain test.local --target-address 127.0.0.1:22 --dns-listen-port 8853
 ```
 
----
-
-## Docker Usage
-
-### Docker Compose
-
+**Client:**
 ```bash
-cd docker
-cp env-example .env
-nano .env  # Configure your settings
-
-# Run server
-docker compose up server -d
-
-# Run client
-docker compose up client -d
-
-# View logs
-docker compose logs -f
-```
-
-### Standalone Docker
-
-```bash
-# Server
-./scripts/run-docker-server.sh \
-    --domain tunnel.example.com \
-    --target host.docker.internal:22
-
-# Client
-./scripts/run-docker-client.sh \
-    --domain tunnel.example.com \
-    --resolver 1.1.1.1:53
-```
-
----
-
-## systemd Services (Linux)
-
-Install Slipstream as a system service:
-
-```bash
-# Install server service
-sudo ./systemd/install-service.sh server --enable --start
-
-# Install client service
-sudo ./systemd/install-service.sh client --enable --start
-
-# Manage services
-sudo systemctl status slipstream-server
-sudo systemctl stop slipstream-client
-sudo journalctl -u slipstream-server -f
-```
-
-Configuration files are stored in `/etc/slipstream/`.
-
----
-
-## Example: Data Transfer Test
-
-Test the tunnel with netcat:
-
-### Server Side
-```bash
-# Terminal 1: Start netcat listener
-nc -l -p 5201
-
-# Terminal 2: Start slipstream server
-./scripts/run-server.sh \
-    --domain test.com \
-    --target 127.0.0.1:5201 \
-    --port 8853
-```
-
-### Client Side
-```bash
-# Terminal 1: Start slipstream client
-./scripts/run-client.sh \
-    --domain test.com \
-    --resolver SERVER_IP:8853 \
-    --port 7000 \
-    --cc bbr
-
-# Terminal 2: Send data through tunnel
-echo "Hello through DNS tunnel!" | nc localhost 7000
+./dist/slipstream-client --domain test.local --resolver SERVER_IP:8853 --tcp-listen-port 7000 --congestion-control bbr
 ```
 
 ---
@@ -278,93 +244,29 @@ echo "Hello through DNS tunnel!" | nc localhost 7000
 
 | Script | Description |
 |--------|-------------|
-| `scripts/install-deps.sh` | Install build dependencies (meson, cmake, etc.) |
-| `scripts/build-from-source.sh` | Clone and build Slipstream from source |
-| `scripts/fetch-release.sh` | Download pre-built binaries from GitHub |
-| `scripts/run-server.sh` | Run Slipstream server with configuration |
-| `scripts/run-client.sh` | Run Slipstream client with configuration |
-| `scripts/gen-certs.sh` | Generate self-signed TLS certificates |
-| `scripts/firewall-check.sh` | Check port availability and firewall status |
-| `scripts/smoke-test.sh` | Verify installation and basic functionality |
-| `scripts/run-docker-server.sh` | Run server via Docker |
-| `scripts/run-docker-client.sh` | Run client via Docker |
-| `systemd/install-service.sh` | Install as systemd service |
+| `scripts/setup-server.sh` | **One-command server setup** (recommended) |
+| `scripts/setup-client.sh` | **One-command client setup** (recommended) |
+| `scripts/fetch-release.sh` | Download pre-built binaries |
+| `scripts/build-from-source.sh` | Build from source |
+| `scripts/install-deps.sh` | Install build dependencies |
+| `scripts/run-server.sh` | Run server with options |
+| `scripts/run-client.sh` | Run client with options |
+| `scripts/gen-certs.sh` | Generate TLS certificates |
+| `scripts/firewall-check.sh` | Check ports and firewall |
+| `scripts/smoke-test.sh` | Verify installation |
 
 ---
 
-## Troubleshooting
+## Configuration Files
 
-### Binary Not Found
-
-```bash
-# Check if binaries exist
-./scripts/smoke-test.sh
-
-# Download or build if missing
-./scripts/fetch-release.sh
-# or
-./scripts/build-from-source.sh
-```
-
-### Port 53 Already in Use
-
-```bash
-# Check what's using port 53
-./scripts/firewall-check.sh --server
-
-# Common culprits on Ubuntu:
-sudo systemctl stop systemd-resolved
-# or use --port 8853 for testing
-```
-
-### Connection Timeouts
-
-1. Verify DNS records are configured correctly
-2. Check firewall allows UDP/TCP port 53 on server
-3. Test with direct connection mode first
-4. Try different public resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9)
-
-### Build Failures
-
-```bash
-# Ensure all dependencies are installed
-./scripts/install-deps.sh
-
-# Try clean build
-./scripts/build-from-source.sh --clean
-
-# Check for OpenSSL on macOS
-export PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig:$PKG_CONFIG_PATH"
-```
-
-### Docker Issues
-
-```bash
-# Ensure Docker is running
-docker info
-
-# Pull latest images
-docker pull ghcr.io/endpositive/slipstream-server:latest
-docker pull ghcr.io/endpositive/slipstream-client:latest
-
-# Check container logs
-docker logs slipstream-server
-docker logs slipstream-client
-```
-
----
-
-## Platform Support
-
-| Platform | Status | Notes |
-|----------|--------|-------|
-| Ubuntu 22.04/24.04 | ✅ Tested | Primary target |
-| Debian 11/12 | ✅ Tested | |
-| macOS (Intel/Apple Silicon) | ✅ Tested | Requires Homebrew |
-| WSL2 | ✅ Tested | Use Ubuntu image |
-| Windows (Native) | ⚠️ Limited | Use WSL2 or Docker |
-| Fedora/RHEL | ⚠️ Untested | Should work |
-| Arch Linux | ⚠️ Untested | Should work |
+| File | Description |
+|------|-------------|
+| `xray/server-config.json` | Xray server template |
+| `xray/client-config.json` | Xray client template |
+| `examples/server.env` | Server environment template |
+| `examples/client.env` | Client environment template |
+| `systemd/slipstream-server.service` | Server systemd unit |
+| `systemd/slipstream-client.service` | Client systemd unit |
 
 ---
 
@@ -374,39 +276,67 @@ docker logs slipstream-client
 slipstream-helper/
 ├── README.md
 ├── scripts/
-│   ├── install-deps.sh
-│   ├── build-from-source.sh
-│   ├── fetch-release.sh
-│   ├── run-server.sh
-│   ├── run-client.sh
-│   ├── gen-certs.sh
-│   ├── firewall-check.sh
-│   ├── smoke-test.sh
-│   ├── run-docker-server.sh
-│   └── run-docker-client.sh
-├── docker/
-│   ├── compose.yaml
-│   └── env-example
+│   ├── setup-server.sh        # One-command server setup
+│   ├── setup-client.sh        # One-command client setup
+│   ├── fetch-release.sh       # Download binaries
+│   ├── build-from-source.sh   # Build from source
+│   ├── install-deps.sh        # Install dependencies
+│   ├── run-server.sh          # Run server
+│   ├── run-client.sh          # Run client
+│   ├── gen-certs.sh           # Generate certificates
+│   ├── firewall-check.sh      # Check firewall
+│   └── smoke-test.sh          # Test installation
+├── xray/
+│   ├── server-config.json     # Xray server config
+│   └── client-config.json     # Xray client config
 ├── systemd/
 │   ├── slipstream-server.service
 │   ├── slipstream-client.service
 │   └── install-service.sh
+├── docker/
+│   ├── compose.yaml
+│   └── env-example
 ├── examples/
 │   ├── server.env
 │   ├── client.env
 │   └── direct-mode.env
-├── dist/           # Built/downloaded binaries (created by scripts)
-└── certs/          # Generated certificates (created by gen-certs.sh)
+├── dist/                      # Binaries (created by scripts)
+└── certs/                     # Certificates (auto-generated)
 ```
 
 ---
 
-## License
+## Security Notes
 
-This helper project is provided as-is. Slipstream itself is licensed under its own terms - see the [Slipstream repository](https://github.com/EndPositive/slipstream).
+1. **Change the default UUID** for production use:
+   ```bash
+   # Generate a new UUID
+   uuidgen
+   # Use it in setup
+   sudo ./scripts/setup-server.sh --domain t.example.com --uuid YOUR-NEW-UUID
+   ```
 
-## Acknowledgements
+2. **The domain acts as a shared secret** - don't share it publicly
+
+3. **TLS certificates are self-signed** - this is fine for the tunnel
+
+4. **Disable SSH password auth** after setup for security
+
+---
+
+## Platform Support
+
+| Platform | Status |
+|----------|--------|
+| Ubuntu 22.04/24.04 | ✅ Tested |
+| Debian 11/12 | ✅ Tested |
+| macOS | ⚠️ Client only |
+| Windows (WSL2) | ⚠️ Client only |
+
+---
+
+## Credits
 
 - [Slipstream](https://github.com/EndPositive/slipstream) by EndPositive
-- Inspired by DNSTT and the Turbo Tunnel concept by David Fifield
-
+- [Xray-core](https://github.com/XTLS/Xray-core) for VPN functionality
+- Inspired by DNSTT and the Turbo Tunnel concept
