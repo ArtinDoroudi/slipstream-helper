@@ -10,7 +10,7 @@ This helper project makes it easy to install, configure, and run Slipstream on U
 
 ```bash
 # Clone this helper repo
-git clone https://github.com/YOUR_USERNAME/slipstream-helper.git
+git clone https://github.com/ArtinDoroudi/slipstream-helper.git
 cd slipstream-helper
 
 # Download latest release binaries
