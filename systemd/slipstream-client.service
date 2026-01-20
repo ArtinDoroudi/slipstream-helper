@@ -1,0 +1,37 @@
+[Unit]
+Description=Slipstream DNS Tunnel Client
+Documentation=https://endpositive.github.io/slipstream/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=slipstream
+Group=slipstream
+
+# Configuration via environment file
+EnvironmentFile=/etc/slipstream/client.env
+
+# Binary path - adjust if installed elsewhere
+ExecStart=/usr/local/bin/slipstream-client \
+    --domain=${SLIPSTREAM_DOMAIN} \
+    --resolver=${SLIPSTREAM_RESOLVER} \
+    --tcp-listen-port=${SLIPSTREAM_TCP_PORT:-5201} \
+    --congestion-control=${SLIPSTREAM_CC:-dcubic}
+
+# Restart policy
+Restart=on-failure
+RestartSec=5
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
+

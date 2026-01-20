@@ -1,0 +1,43 @@
+# Slipstream Docker Compose
+# Usage: docker compose up server   # or: docker compose up client
+#
+# Configure via environment variables or .env file
+
+services:
+  server:
+    image: ghcr.io/endpositive/slipstream-server:latest
+    container_name: slipstream-server
+    restart: unless-stopped
+    ports:
+      - "53:53/udp"
+      - "53:53/tcp"
+    environment:
+      - SLIPSTREAM_DOMAIN=${SLIPSTREAM_DOMAIN:-tunnel.example.com}
+      - SLIPSTREAM_TARGET_ADDRESS=${SLIPSTREAM_TARGET_ADDRESS:-host.docker.internal:22}
+    command: >
+      --domain=${SLIPSTREAM_DOMAIN:-tunnel.example.com}
+      --target-address=${SLIPSTREAM_TARGET_ADDRESS:-host.docker.internal:22}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - slipstream
+
+  client:
+    image: ghcr.io/endpositive/slipstream-client:latest
+    container_name: slipstream-client
+    restart: unless-stopped
+    ports:
+      - "${SLIPSTREAM_TCP_PORT:-5201}:5201"
+    environment:
+      - SLIPSTREAM_DOMAIN=${SLIPSTREAM_DOMAIN:-tunnel.example.com}
+      - SLIPSTREAM_RESOLVER=${SLIPSTREAM_RESOLVER:-1.1.1.1:53}
+    command: >
+      --domain=${SLIPSTREAM_DOMAIN:-tunnel.example.com}
+      --resolver=${SLIPSTREAM_RESOLVER:-1.1.1.1:53}
+    networks:
+      - slipstream
+
+networks:
+  slipstream:
+    driver: bridge
+

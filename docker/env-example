@@ -1,0 +1,15 @@
+# Docker Compose environment variables
+# Copy to .env and customize
+
+# Domain configured on your DNS (NS record pointing to server)
+SLIPSTREAM_DOMAIN=tunnel.example.com
+
+# Server: Target service to forward connections to
+SLIPSTREAM_TARGET_ADDRESS=host.docker.internal:22
+
+# Client: DNS resolver to use
+SLIPSTREAM_RESOLVER=1.1.1.1:53
+
+# Client: Local port for tunnel connections
+SLIPSTREAM_TCP_PORT=5201
+
